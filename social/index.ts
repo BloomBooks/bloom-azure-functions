@@ -1,5 +1,8 @@
 import { AzureFunction, Context, HttpRequest } from "@azure/functions";
 
+// Production serves /v1/social from bloom-core-supabase (supabase/functions/social), not from
+// here. This copy stays deployed only for rollback; make changes there, not here.
+
 // An azure function that takes parameters that can be used to fill in all the required fields of a facebook link.
 // input URL looks something like /social?link=<url>&title=<title>&img=<imgUrl>&description=<description>
 
