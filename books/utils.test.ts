@@ -1,14 +1,15 @@
-import { changesToBecomeUploader, getIdAndAction } from "./utils";
+import BloomParseServer from "../common/BloomParseServer";
+import { getIdAndAction, uploaderAndACL } from "./utils";
 
-describe("changesToBecomeUploader", () => {
-  const bookACL = () => ({
+describe("uploaderAndACL", () => {
+  const aclFor = (uploader: string) => ({
     "*": { read: true },
     "role:moderator": { write: true },
-    previousUploader: { write: true },
+    [uploader]: { write: true },
   });
-  const book = () => ({
+  const book = (ACL: Record<string, unknown> = aclFor("previousUploader")) => ({
     uploader: { objectId: "previousUploader" },
-    ACL: bookACL(),
+    ACL,
   });
   const pointerTo = (objectId: string) => ({
     __type: "Pointer",
@@ -17,33 +18,78 @@ describe("changesToBecomeUploader", () => {
   });
 
   it("keeps the write access of a user who is already the uploader", () => {
-    expect(changesToBecomeUploader(book(), "previousUploader")).toEqual({
+    expect(uploaderAndACL(book(), "previousUploader", true)).toEqual({
       uploader: pointerTo("previousUploader"),
-      ACL: bookACL(),
+      ACL: aclFor("previousUploader"),
     });
   });
 
   it("moves the uploader and its write access to another user", () => {
-    const bookInfo = book();
-    expect(changesToBecomeUploader(bookInfo, "newUploader")).toEqual({
+    expect(uploaderAndACL(book(), "newUploader", true)).toEqual({
       uploader: pointerTo("newUploader"),
-      ACL: {
-        "*": { read: true },
-        "role:moderator": { write: true },
-        newUploader: { write: true },
-      },
+      ACL: aclFor("newUploader"),
     });
-    // The book's own ACL is left as it was.
-    expect(bookInfo.ACL).toEqual(bookACL());
   });
 
-  it("gives write access to the user of a book that has no uploader", () => {
-    expect(
-      changesToBecomeUploader({ ACL: { "*": { read: true } } }, "newUploader")
-    ).toEqual({
-      uploader: pointerTo("newUploader"),
-      ACL: { "*": { read: true }, newUploader: { write: true } },
+  it("leaves the uploader and its write access alone when nobody becomes uploader", () => {
+    expect(uploaderAndACL(book(), "collectionEditor", false)).toEqual({
+      ACL: aclFor("previousUploader"),
     });
+  });
+
+  it.each([true, false])(
+    "gives back the write access that an uploader has lost (becomeUploader %s)",
+    (becomeUploader) => {
+      const lockedOut = book({
+        "*": { read: true },
+        "role:moderator": { write: true },
+      });
+      expect(
+        uploaderAndACL(lockedOut, "previousUploader", becomeUploader).ACL
+      ).toEqual(aclFor("previousUploader"));
+    }
+  );
+
+  it("drops write access that the book's ACL gives anyone but the uploader", () => {
+    const withStranger = book({
+      ...aclFor("previousUploader"),
+      stranger: { write: true },
+    });
+    expect(uploaderAndACL(withStranger, "previousUploader", true).ACL).toEqual(
+      aclFor("previousUploader")
+    );
+  });
+});
+
+describe("BloomParseServer.aclLetsUserWrite", () => {
+  const ACL = {
+    "*": { read: true },
+    "role:moderator": { write: true },
+    uploader: { write: true },
+  };
+
+  it("is true for a user the ACL gives write access", () => {
+    expect(
+      BloomParseServer.aclLetsUserWrite({ objectId: "uploader" }, { ACL })
+    ).toBe(true);
+  });
+
+  it("is false for an uploader whose ACL entry is missing", () => {
+    expect(
+      BloomParseServer.aclLetsUserWrite(
+        { objectId: "uploader" },
+        { ACL: { "*": { read: true } } }
+      )
+    ).toBe(false);
+  });
+
+  it("is false for a user the ACL doesn't name", () => {
+    expect(
+      BloomParseServer.aclLetsUserWrite(
+        { objectId: "collectionEditor" },
+        { ACL }
+      )
+    ).toBe(false);
   });
 });
 

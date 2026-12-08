@@ -13,7 +13,7 @@ import {
 } from "../longRunningActions/utils";
 import {
   BookUploadErrorCode,
-  changesToBecomeUploader,
+  uploaderAndACL,
   handleBookUploadError,
 } from "./utils";
 
@@ -179,12 +179,10 @@ export async function longRunningUploadFinish(
     __type: "Date",
     iso: new Date().toISOString(),
   };
-  if (becomeUploader) {
-    Object.assign(
-      bookRecord,
-      changesToBecomeUploader(bookInfo, userInfo.objectId)
-    );
-  }
+  Object.assign(
+    bookRecord,
+    uploaderAndACL(bookInfo, userInfo.objectId, becomeUploader)
+  );
   try {
     let apiSuperUserSessionToken = null;
     if (!isModerator) {

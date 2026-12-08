@@ -21,20 +21,24 @@ export function getIdAndAction(
   return [id, action];
 }
 
-// The fields to change in a book record so that the given user becomes its uploader: write
-// access moves from the previous uploader to the user. The previous uploader's entry is removed
-// before the user's is added, because the previous uploader may be the same user, and removing
-// it afterwards would leave nobody but a moderator able to change the book (BL-17098).
-export function changesToBecomeUploader(
-  bookInfo: {
-    uploader?: { objectId: string };
-    ACL?: Record<string, unknown>;
-  },
-  userObjectId: string
+// The uploader and ACL that a book record gets when an upload finishes. The ACL is always built
+// afresh, the way cloud code builds a new book's: anyone may read the book, and only moderators and
+// its uploader may change it. Building it afresh, rather than editing the stored one, gives write
+// access back to an uploader whose entry is missing.
+export function uploaderAndACL(
+  bookInfo: { uploader?: { objectId: string } },
+  userObjectId: string,
+  becomeUploader: boolean
 ) {
-  const ACL = { ...bookInfo.ACL };
-  if (bookInfo.uploader) delete ACL[bookInfo.uploader.objectId];
-  ACL[userObjectId] = { write: true };
+  const uploaderObjectId = becomeUploader
+    ? userObjectId
+    : bookInfo.uploader?.objectId;
+  const ACL: Record<string, { read?: boolean; write?: boolean }> = {
+    "*": { read: true },
+    "role:moderator": { write: true },
+  };
+  if (uploaderObjectId) ACL[uploaderObjectId] = { write: true };
+  if (!becomeUploader) return { ACL };
   return {
     uploader: {
       __type: "Pointer",
