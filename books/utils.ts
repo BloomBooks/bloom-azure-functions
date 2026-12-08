@@ -1,5 +1,5 @@
 import { Context } from "@azure/functions";
-import BloomParseServer from "../common/BloomParseServer";
+import BloomParseServer, { BookACL } from "../common/BloomParseServer";
 import { Environment } from "../common/utils";
 import { handleError } from "../longRunningActions/utils";
 
@@ -21,32 +21,16 @@ export function getIdAndAction(
   return [id, action];
 }
 
-// The uploader and ACL that a book record gets when an upload finishes. The ACL is always built
-// afresh, the way cloud code builds a new book's: anyone may read the book, and only moderators and
-// its uploader may change it. Building it afresh, rather than editing the stored one, gives write
-// access back to an uploader whose entry is missing.
-export function uploaderAndACL(
-  bookInfo: { uploader?: { objectId: string } },
-  userObjectId: string,
-  becomeUploader: boolean
-) {
-  const uploaderObjectId = becomeUploader
-    ? userObjectId
-    : bookInfo.uploader?.objectId;
-  const ACL: Record<string, { read?: boolean; write?: boolean }> = {
+// The ACL that a book record gets when an upload finishes, the same as cloud code gives a new book:
+// anyone may read the book, and only moderators and its uploader may change it. It is built afresh
+// rather than from the stored ACL, so an uploader whose entry is missing gets it back.
+export function bookACL(uploaderObjectId: string | undefined): BookACL {
+  const ACL: BookACL = {
     "*": { read: true },
     "role:moderator": { write: true },
   };
   if (uploaderObjectId) ACL[uploaderObjectId] = { write: true };
-  if (!becomeUploader) return { ACL };
-  return {
-    uploader: {
-      __type: "Pointer",
-      className: "_User",
-      objectId: userObjectId,
-    },
-    ACL,
-  };
+  return ACL;
 }
 
 export async function canClientUpload(version: string, env: Environment) {

@@ -482,17 +482,10 @@ export default class BloomParseServer {
 
   // Be sure you've already checked that the user has permissions to perform the operation on this book.
   public async loginAsApiSuperUserIfNeeded(userInfo: User, bookInfo: Book) {
-    if (!BloomParseServer.aclLetsUserWrite(userInfo, bookInfo)) {
+    if (bookInfo.ACL?.[userInfo.objectId]?.write !== true) {
       return await this.loginAsApiSuperUser();
     }
     return undefined;
-  }
-
-  public static aclLetsUserWrite(
-    userInfo: Pick<User, "objectId">,
-    bookInfo: Pick<Book, "ACL">
-  ) {
-    return bookInfo?.ACL?.[userInfo.objectId]?.write === true;
   }
 
   public async loginAsUnitTestUser(): Promise<string> {
@@ -742,6 +735,9 @@ export type User = {
   sessionToken: string;
 };
 
+// A Parse ACL: keys are user ids, "*" or "role:<name>".
+export type BookACL = Record<string, { read?: boolean; write?: boolean }>;
+
 export type Book = {
   objectId: string;
   uploader: User;
@@ -753,6 +749,6 @@ export type Book = {
   updateSource: string;
   uploadPendingTimestamp: number;
   inCirculation: boolean;
-  ACL: Record<string, { read?: boolean; write?: boolean }>;
+  ACL: BookACL;
   harvestState: string;
 };

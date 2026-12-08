@@ -11,11 +11,7 @@ import {
   LongRunningAction,
   startLongRunningAction,
 } from "../longRunningActions/utils";
-import {
-  BookUploadErrorCode,
-  uploaderAndACL,
-  handleBookUploadError,
-} from "./utils";
+import { BookUploadErrorCode, bookACL, handleBookUploadError } from "./utils";
 
 // upload-finish is a long-running function (see status/README.md).
 // The client calls it to finalize the upload of a new or existing book.
@@ -179,9 +175,15 @@ export async function longRunningUploadFinish(
     __type: "Date",
     iso: new Date().toISOString(),
   };
-  Object.assign(
-    bookRecord,
-    uploaderAndACL(bookInfo, userInfo.objectId, becomeUploader)
+  if (becomeUploader) {
+    bookRecord.uploader = {
+      __type: "Pointer",
+      className: "_User",
+      objectId: userInfo.objectId,
+    };
+  }
+  bookRecord.ACL = bookACL(
+    becomeUploader ? userInfo.objectId : bookInfo.uploader?.objectId
   );
   try {
     let apiSuperUserSessionToken = null;
