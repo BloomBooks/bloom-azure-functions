@@ -21,6 +21,30 @@ export function getIdAndAction(
   return [id, action];
 }
 
+// The fields to change in a book record so that the given user becomes its uploader: write
+// access moves from the previous uploader to the user. The previous uploader's entry is removed
+// before the user's is added, because the previous uploader may be the same user, and removing
+// it afterwards would leave nobody but a moderator able to change the book (BL-17098).
+export function changesToBecomeUploader(
+  bookInfo: {
+    uploader?: { objectId: string };
+    ACL?: Record<string, unknown>;
+  },
+  userObjectId: string
+) {
+  const ACL = { ...bookInfo.ACL };
+  if (bookInfo.uploader) delete ACL[bookInfo.uploader.objectId];
+  ACL[userObjectId] = { write: true };
+  return {
+    uploader: {
+      __type: "Pointer",
+      className: "_User",
+      objectId: userObjectId,
+    },
+    ACL,
+  };
+}
+
 export async function canClientUpload(version: string, env: Environment) {
   if (!version || typeof version !== "string") {
     return false;
