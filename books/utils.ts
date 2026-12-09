@@ -1,5 +1,5 @@
 import { Context } from "@azure/functions";
-import BloomParseServer, { BookACL } from "../common/BloomParseServer";
+import BloomParseServer, { ParseACL } from "../common/BloomParseServer";
 import { Environment } from "../common/utils";
 import { handleError } from "../longRunningActions/utils";
 
@@ -24,8 +24,8 @@ export function getIdAndAction(
 // The ACL that a book record gets when an upload finishes, the same as cloud code gives a new book:
 // anyone may read the book, and only moderators and its uploader may change it. It is built afresh
 // rather than from the stored ACL, so an uploader whose entry is missing gets it back.
-export function bookACL(uploaderObjectId: string | undefined): BookACL {
-  const ACL: BookACL = {
+export function bookACL(uploaderObjectId: string | undefined): ParseACL {
+  const ACL: ParseACL = {
     "*": { read: true },
     "role:moderator": { write: true },
   };

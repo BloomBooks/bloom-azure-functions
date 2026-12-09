@@ -736,7 +736,7 @@ export type User = {
 };
 
 // A Parse ACL: keys are user ids, "*" or "role:<name>".
-export type BookACL = Record<string, { read?: boolean; write?: boolean }>;
+export type ParseACL = Record<string, { read?: boolean; write?: boolean }>;
 
 export type Book = {
   objectId: string;
@@ -749,6 +749,6 @@ export type Book = {
   updateSource: string;
   uploadPendingTimestamp: number;
   inCirculation: boolean;
-  ACL: BookACL;
+  ACL: ParseACL;
   harvestState: string;
 };
