@@ -465,8 +465,8 @@ export default class BloomParseServer {
 
   // This Azure function logs in to the parse server using a hard-coded user name ("api-super-user").
   // That account has a parse server "role" which is allowed to modify all book records.
-  // We use it when a user has permission to upload a book by being a collection editor
-  // (as opposed to being the book uploader).
+  // We use it when a user has permission to change a book but the book record's ACL doesn't let
+  // them (see loginAsApiSuperUserIfNeeded).
   private async loginAsApiSuperUser(): Promise<string> {
     let password;
     switch (this.environment) {
@@ -481,8 +481,15 @@ export default class BloomParseServer {
   }
 
   // Be sure you've already checked that the user has permissions to perform the operation on this book.
+  // Returns undefined when the book's ACL lets the user write it with their own session, which is
+  // the normal case for the uploader. Otherwise logs in as the super user. That is for two cases:
+  // - The expected one: a collection editor changing a book that someone else uploaded.
+  // - A fallback for a broken book record: its uploader has no write entry in its ACL. This
+  //   should not happen, because upload-finish always gives the uploader one, but without the
+  //   fallback the uploader could never change the book again. A re-upload through upload-finish
+  //   then repairs the ACL.
   public async loginAsApiSuperUserIfNeeded(userInfo: User, bookInfo: Book) {
-    if (!BloomParseServer.isUploader(userInfo, bookInfo)) {
+    if (bookInfo.ACL?.[userInfo.objectId]?.write !== true) {
       return await this.loginAsApiSuperUser();
     }
     return undefined;
@@ -735,6 +742,9 @@ export type User = {
   sessionToken: string;
 };
 
+// A Parse ACL: keys are user ids, "*" or "role:<name>".
+export type ParseACL = Record<string, { read?: boolean; write?: boolean }>;
+
 export type Book = {
   objectId: string;
   uploader: User;
@@ -746,6 +756,6 @@ export type Book = {
   updateSource: string;
   uploadPendingTimestamp: number;
   inCirculation: boolean;
-  ACL: {};
+  ACL: ParseACL;
   harvestState: string;
 };
