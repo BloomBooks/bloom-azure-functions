@@ -4,6 +4,10 @@ import { Environment } from "../common/utils";
 import { getApiAccount } from "./apiAccount";
 import Catalog from "./catalog";
 
+// Production serves /v1/opds from bloom-core-supabase (supabase/functions/opds), not from here.
+// This copy stays deployed only for rollback and is disabled in Azure; make changes there, not here.
+// See SUPABASE-MIGRATION.md.
+
 // See https://specs.opds.io/opds-1.2.html for the OPDS catalog standard.
 // See https://validator.w3.org/feed/docs/atom.html for the basic (default) tags
 // See https://www.dublincore.org/specifications/dublin-core/dcmi-terms/ for the Dublin Core
