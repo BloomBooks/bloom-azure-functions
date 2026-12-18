@@ -89,7 +89,9 @@ async function findBooks(
 ) {
   // Hacking in this specific use case for now.
   // This is used by the editor to get the count of books in a language.
+  // That count ignores any uploader, so a query with one takes the general path below.
   if (
+    !req.query.uploader &&
     req.query.lang &&
     req.query.limit &&
     req.query.limit === "0" &&

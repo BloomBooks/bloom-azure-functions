@@ -120,6 +120,8 @@ describe("uploader emails in books responses", () => {
     expect(await statusOf(me)).toBe(403);
     expect(await statusOf(me, "expired-token")).toBe(403);
     expect(await statusOf("other.person@example.org", validToken)).toBe(403);
+    const countOnly = { uploader: me, lang: "en", limit: "0", count: "true" };
+    expect((await request({ query: countOnly })).status).toBe(403);
     expect(getBooks).not.toHaveBeenCalled();
 
     expect(await statusOf(me, validToken)).toBe(200);
