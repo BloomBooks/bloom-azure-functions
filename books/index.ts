@@ -51,12 +51,7 @@ const books: AzureFunction = async function (
 
     if (!action) {
       // Query for a specific book
-      return await handleGetOneBook(
-        context,
-        bookDatabaseId,
-        req.query.expand,
-        parseServer
-      );
+      return await handleGetOneBook(context, bookDatabaseId, req, parseServer);
     }
 
     switch (action) {
@@ -121,6 +116,18 @@ async function findBooks(
     // This is used by the editor to get a set of books by bookInstanceIds for the blorg status badges.
     query.instanceIds = req.body.instanceIds.join(",");
   }
+  let user: User | null = null;
+  if (query.uploader) {
+    // Otherwise, anyone could find out which books go with an email address.
+    user = await getSignedInUserIfAny(parseServer, req);
+    if (!user || query.uploader !== user.email) {
+      context.res = {
+        status: 403,
+        body: "The uploader parameter can only be the email address of the signed-in user.",
+      };
+      return context.res;
+    }
+  }
   const where = convertApiQueryParamsIntoParseWhere(query);
   const rawBookRecordsAndCount = await parseServer.getBooks(
     where,
@@ -130,8 +137,12 @@ async function findBooks(
 
   const isForClientUnitTest =
     parseServer.getEnvironment() === Environment.UNITTEST;
+  // Only the user's own books show the uploader's full email, so there is no need to find out
+  // who the user is when there are no books.
+  if (!user && rawBookRecordsAndCount.books.length)
+    user = await getSignedInUserIfAny(parseServer, req);
   const bookRecords = rawBookRecordsAndCount.books.map((book) =>
-    reshapeBookRecord(book, query.expand, isForClientUnitTest)
+    reshapeBookRecord(book, query.expand, isForClientUnitTest, user?.objectId)
   );
 
   context.res = {
@@ -195,9 +206,10 @@ async function handlePermissions(
 async function handleGetOneBook(
   context: Context,
   bookDatabaseId: string,
-  expandParam: string,
+  req: HttpRequest,
   parseServer: BloomParseServer
 ) {
+  const expandParam = req.query.expand;
   const parseFieldsToExpand = convertExpandParamToParseFields(expandParam);
 
   const rawParseBook = await parseServer.getBookByDatabaseId(
@@ -216,7 +228,8 @@ async function handleGetOneBook(
   const bookRecord = reshapeBookRecord(
     rawParseBook,
     expandParam,
-    isForClientUnitTest
+    isForClientUnitTest,
+    (await getSignedInUserIfAny(parseServer, req))?.objectId
   );
   context.res = {
     status: 200,
@@ -308,6 +321,44 @@ async function getUserFromSession(
     authenticationToken = req.headers["authentication-token"];
   }
   return await parseServer.getLoggedInUserInfo(authenticationToken);
+}
+
+const kSignedInUserCacheMilliseconds = 5 * 60 * 1000;
+const kSignedInUserCacheMaxSize = 1000;
+const signedInUserCache = new Map<string, { user: User; expires: number }>();
+
+// For requests that anyone may make, where the answer depends on who is asking.
+// Returns null (never an error) when the request has no Authentication-Token, or the token is
+// invalid or expired. The Bloom editor sends its token with every query, whether or not the
+// token is still good, and must get its books either way.
+// Valid tokens are remembered for a few minutes, because the editor repeats its queries (for
+// its status badges) and each validation is a request to the parse server.
+async function getSignedInUserIfAny(
+  parseServer: BloomParseServer,
+  req: HttpRequest
+): Promise<User | null> {
+  const env = parseServer.getEnvironment();
+  // In the unit test environment, getUserFromSession ignores the token.
+  if (env === Environment.UNITTEST)
+    return await getUserFromSession(parseServer, req);
+
+  const token = req.headers["authentication-token"];
+  if (!token) return null;
+
+  const key = `${env}:${token}`;
+  const cached = signedInUserCache.get(key);
+  if (cached && cached.expires > Date.now()) return cached.user;
+
+  const user = await getUserFromSession(parseServer, req);
+  if (user) {
+    if (signedInUserCache.size >= kSignedInUserCacheMaxSize)
+      signedInUserCache.clear();
+    signedInUserCache.set(key, {
+      user,
+      expires: Date.now() + kSignedInUserCacheMilliseconds,
+    });
+  }
+  return user;
 }
 
 // We want this written in such a way that new actions require authentication by default.

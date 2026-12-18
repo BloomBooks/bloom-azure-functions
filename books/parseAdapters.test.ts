@@ -2,6 +2,7 @@ import { Book } from "../common/BloomParseServer";
 import {
   convertApiQueryParamsIntoParseAdditionalParams,
   convertApiQueryParamsIntoParseWhere,
+  maskEmail,
   reshapeBookRecord,
 } from "./parseAdapters";
 
@@ -121,7 +122,11 @@ describe("parseAdapters", () => {
   });
   it("reshapeBookRecord returns properly shaped uploader object", () => {
     const result = reshapeBookRecord(rawParseBook as unknown as Book);
-    expect(result["uploader"]).toEqual({ email: "bob@example.com" });
+    expect(result["uploader"]).toEqual({ email: "bob@..." });
+  });
+  it("maskEmail leaves a user name which is not an email address as it is", () => {
+    expect(maskEmail("catalog-service")).toBe("catalog-service");
+    expect(maskEmail(undefined)).toBe("");
   });
 
   it("convertApiQueryParamsIntoParseAdditionalParams handles empty query", () => {
