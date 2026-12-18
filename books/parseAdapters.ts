@@ -94,12 +94,24 @@ function wrapCommaSeparatedListInQuotes(commaSeparatedList: string): string {
     .join(",");
 }
 
+// Returns "name@..." for "name@example.com", the form in which Bloom Library and the Bloom editor
+// show another person's email.
+export function maskEmail(email: string): string {
+  if (!email) return "";
+  const index = email.lastIndexOf("@");
+  if (index < 0) return email; // not an email address
+  return email.substring(0, index + 1) + "...";
+}
+
 // Given a raw parse book record, reshape it into the format we want to return
 // from our API.
+// The uploader's email is returned in full only when the book's uploader is the user
+// with the ID idOfSignedInUser. Otherwise, it is masked.
 export function reshapeBookRecord(
   book: Book,
   expandStr: string = null,
-  isForClientUnitTest = false
+  isForClientUnitTest = false,
+  idOfSignedInUser?: string
 ) {
   const expand = expandStr ? commaSeparatedStringToArray(expandStr) : [];
 
@@ -187,7 +199,16 @@ export function reshapeBookRecord(
       });
   });
 
-  reshapedBook["uploader"] = { email: book.uploader.username };
+  // Installed Bloom editors (6.0 and later) read uploader.email from every record without a
+  // null check, so every record must have an uploader object. They also find the user's own
+  // copy of a book by comparing uploader.email with the user's full email.
+  const isOwnBook =
+    !!idOfSignedInUser && book.uploader.objectId === idOfSignedInUser;
+  reshapedBook["uploader"] = {
+    email: isOwnBook
+      ? book.uploader.username
+      : maskEmail(book.uploader.username),
+  };
   if (expand.includes("uploader")) {
     reshapedBook["uploader"]["id"] = book.uploader.objectId;
   }

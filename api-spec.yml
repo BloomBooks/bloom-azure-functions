@@ -32,7 +32,9 @@ components:
       schema:
         type: string
     Uploader:
-      description: comma-separated list of email addresses
+      description: >-
+        The email address of the signed-in user (the owner of the Authentication-Token header).
+        Any other value gets a 403 response.
       name: uploader
       in: query
       required: false
@@ -105,6 +107,9 @@ components:
           properties:
             email:
               type: string
+              description: >-
+                The full address if the request has the uploader's own valid Authentication-Token header.
+                Otherwise, the masked form, such as "bob@...".
             id:
               type: string
           required: [email]
@@ -151,7 +156,7 @@ components:
           - lang: fr
             title: La lune et le Cap
         uploader:
-          email: bob@example.com
+          email: bob@...
         # links: https://api.bloomlibrary.org/books/123/links
 
     Language:
@@ -299,7 +304,10 @@ paths:
     #  Reasoning: the url has a length limit which we avoid by using the body.
     # Currently, we need this for bookInstanceIds.
     post: # 5.7 editor uses to get blorg badge statuses
-      description: returns an array of books with metadata
+      description: >-
+        returns an array of books with metadata. If books are found and the request has an
+        Authentication-Token header which is invalid or expired, the response is a 400 which starts
+        "Unable to validate user".
       parameters:
         - $ref: "#/components/parameters/Lang"
         - $ref: "#/components/parameters/Uploader"

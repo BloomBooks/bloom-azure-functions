@@ -571,15 +571,35 @@ export default class BloomParseServer {
 
   public async getLoggedInUserInfo(sessionToken: string): Promise<User | null> {
     try {
+      return await this.getUserUnlessTokenRefused(sessionToken);
+    } catch (error) {
+      return null; // no user info to return
+    }
+  }
+
+  // Returns null only when the parse server refuses the session token (it is invalid or expired).
+  // Any other failure (no answer in time, a server error) throws, so that a caller never takes
+  // a user with a good token for one who is not signed in.
+  public async getUserUnlessTokenRefused(
+    sessionToken: string
+  ): Promise<User | null> {
+    try {
       const results = await axios.get(this.getParseUserUrl(), {
         headers: {
           "X-Parse-Application-Id": this.getParseAppId(),
           "X-Parse-Session-Token": sessionToken,
         },
+        timeout: 10000,
       });
       return results.data as User;
     } catch (error) {
-      return null; // not a valid session token; no user info to return
+      const kParseInvalidSessionToken = 209;
+      if (
+        error.response?.status === 400 &&
+        error.response.data?.code === kParseInvalidSessionToken
+      )
+        return null;
+      throw error;
     }
   }
 

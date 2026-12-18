@@ -28,10 +28,7 @@ const books: AzureFunction = async function (
     userInfo = await getUserFromSession(parseServer, req);
     // for actions for which we need to validate the authentication token
     if (!userInfo) {
-      context.res = {
-        status: 400,
-        body: "Unable to validate user. Did you include a valid Authentication-Token header?",
-      };
+      context.res = { status: 400, body: kUnableToValidateUser };
       return context.res;
     }
   }
@@ -51,12 +48,7 @@ const books: AzureFunction = async function (
 
     if (!action) {
       // Query for a specific book
-      return await handleGetOneBook(
-        context,
-        bookDatabaseId,
-        req.query.expand,
-        parseServer
-      );
+      return await handleGetOneBook(context, bookDatabaseId, req, parseServer);
     }
 
     switch (action) {
@@ -94,7 +86,9 @@ async function findBooks(
 ) {
   // Hacking in this specific use case for now.
   // This is used by the editor to get the count of books in a language.
+  // That count ignores any uploader, so a query with one takes the general path below.
   if (
+    !req.query.uploader &&
     req.query.lang &&
     req.query.limit &&
     req.query.limit === "0" &&
@@ -121,6 +115,18 @@ async function findBooks(
     // This is used by the editor to get a set of books by bookInstanceIds for the blorg status badges.
     query.instanceIds = req.body.instanceIds.join(",");
   }
+  let user: User | null = null;
+  if (query.uploader) {
+    // Otherwise, anyone could find out which books go with an email address.
+    user = (await getSignedInUserIfAny(parseServer, req)).user;
+    if (!user || query.uploader !== user.email) {
+      context.res = {
+        status: 403,
+        body: "The uploader parameter can only be the email address of the signed-in user.",
+      };
+      return context.res;
+    }
+  }
   const where = convertApiQueryParamsIntoParseWhere(query);
   const rawBookRecordsAndCount = await parseServer.getBooks(
     where,
@@ -130,8 +136,20 @@ async function findBooks(
 
   const isForClientUnitTest =
     parseServer.getEnvironment() === Environment.UNITTEST;
+  // Only the user's own books show the uploader's full email, so there is no need to find out
+  // who the user is when there are no books.
+  if (!user && rawBookRecordsAndCount.books.length) {
+    const signedIn = await getSignedInUserIfAny(parseServer, req);
+    // The Bloom editor looks books up with a POST, and takes its user's own book, with its
+    // email masked, for someone else's. So it is told that its token was refused.
+    if (signedIn.tokenRefused && req.method === "POST") {
+      context.res = { status: 400, body: kUnableToValidateUser };
+      return context.res;
+    }
+    user = signedIn.user;
+  }
   const bookRecords = rawBookRecordsAndCount.books.map((book) =>
-    reshapeBookRecord(book, query.expand, isForClientUnitTest)
+    reshapeBookRecord(book, query.expand, isForClientUnitTest, user?.objectId)
   );
 
   context.res = {
@@ -195,9 +213,10 @@ async function handlePermissions(
 async function handleGetOneBook(
   context: Context,
   bookDatabaseId: string,
-  expandParam: string,
+  req: HttpRequest,
   parseServer: BloomParseServer
 ) {
+  const expandParam = req.query.expand;
   const parseFieldsToExpand = convertExpandParamToParseFields(expandParam);
 
   const rawParseBook = await parseServer.getBookByDatabaseId(
@@ -216,7 +235,8 @@ async function handleGetOneBook(
   const bookRecord = reshapeBookRecord(
     rawParseBook,
     expandParam,
-    isForClientUnitTest
+    isForClientUnitTest,
+    (await getSignedInUserIfAny(parseServer, req)).user?.objectId
   );
   context.res = {
     status: 200,
@@ -308,6 +328,50 @@ async function getUserFromSession(
     authenticationToken = req.headers["authentication-token"];
   }
   return await parseServer.getLoggedInUserInfo(authenticationToken);
+}
+
+// The Bloom editor signs its user out when a 400 response starts with "Unable to validate user".
+const kUnableToValidateUser =
+  "Unable to validate user. Did you include a valid Authentication-Token header?";
+
+const kSignedInUserCacheMilliseconds = 5 * 60 * 1000;
+const kSignedInUserCacheMaxSize = 1000;
+const signedInUserCache = new Map<string, { user: User; expires: number }>();
+
+// For requests that anyone may make, where the answer depends on who is asking.
+// The user is null (never an error) when the request has no Authentication-Token, or the parse
+// server refuses the token as invalid or expired; tokenRefused tells the two apart.
+// Throws when the parse server fails to say whether the token is good, because the editor
+// would take its user's own books, with their emails masked, for someone else's.
+// Valid tokens are remembered for a few minutes, because the editor repeats its queries (for
+// its status badges) and each validation is a request to the parse server.
+async function getSignedInUserIfAny(
+  parseServer: BloomParseServer,
+  req: HttpRequest
+): Promise<{ user: User | null; tokenRefused?: boolean }> {
+  const env = parseServer.getEnvironment();
+  // In the unit test environment, the user is the unit test user, whatever the token.
+  const isUnitTest = env === Environment.UNITTEST;
+  const token = req.headers["authentication-token"];
+  if (!isUnitTest && !token) return { user: null };
+
+  const key = isUnitTest ? env : `${env}:${token}`;
+  const cached = signedInUserCache.get(key);
+  if (cached && cached.expires > Date.now()) return { user: cached.user };
+
+  const user = isUnitTest
+    ? // The editor's tests need no sign-in to make a query, so a failed login must not fail one.
+      await getUserFromSession(parseServer, req).catch(() => null)
+    : await parseServer.getUserUnlessTokenRefused(token);
+  if (user) {
+    if (signedInUserCache.size >= kSignedInUserCacheMaxSize)
+      signedInUserCache.clear();
+    signedInUserCache.set(key, {
+      user,
+      expires: Date.now() + kSignedInUserCacheMilliseconds,
+    });
+  }
+  return { user, tokenRefused: !user && !isUnitTest };
 }
 
 // We want this written in such a way that new actions require authentication by default.
