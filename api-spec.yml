@@ -304,7 +304,10 @@ paths:
     #  Reasoning: the url has a length limit which we avoid by using the body.
     # Currently, we need this for bookInstanceIds.
     post: # 5.7 editor uses to get blorg badge statuses
-      description: returns an array of books with metadata
+      description: >-
+        returns an array of books with metadata. If books are found and the request has an
+        Authentication-Token header which is invalid or expired, the response is a 400 which starts
+        "Unable to validate user".
       parameters:
         - $ref: "#/components/parameters/Lang"
         - $ref: "#/components/parameters/Uploader"
